@@ -125,6 +125,13 @@ class NativePolicyTests(unittest.TestCase):
         self.reject("Unsafe tar path")
         self.assertFalse((self.root / "escape").exists())
 
+    def test_unsafe_tar_paths(self):
+        for path in ("/package/x", r"package\..\x", r"package/sub\x", "other/x"):
+            with self.subTest(path=path):
+                self.write_archive([tarfile.TarInfo(path)])
+                self.refresh_digest()
+                self.reject("Unsafe tar path")
+
     def test_symlink(self):
         member = tarfile.TarInfo("package/link")
         member.type = tarfile.SYMTYPE
@@ -174,6 +181,19 @@ class NativePolicyTests(unittest.TestCase):
         self.write_archive()
         self.refresh_digest()
         self.reject("Missing required file")
+
+    def test_missing_notices_leaves_no_output(self):
+        self.files = [item for item in self.files if not item[0].endswith("NOTICES.txt")]
+        self.write_archive()
+        self.refresh_digest()
+        self.reject("Missing required file: package/THIRD-PARTY-NOTICES.txt")
+        self.assertCountEqual(self.root.rglob("*"), [self.archive, self.audit])
+
+    def test_existing_empty_target_is_preserved(self):
+        self.target.mkdir()
+        with self.assertRaises(FileExistsError):
+            self.verify()
+        self.assertCountEqual(self.root.rglob("*"), [self.archive, self.audit, self.target])
 
     def test_special_tar_members(self):
         for kind in (tarfile.LNKTYPE, tarfile.FIFOTYPE):
