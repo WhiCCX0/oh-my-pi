@@ -6,6 +6,13 @@ import { join } from "node:path";
 import { applyEdits, lookup, replaceExactly, transform, renderRuntimeDictionary } from "./translate";
 import { rewriteViewer } from "./embed-viewer";
 const dict = { Approve: "批准", Deny: "拒绝", "Use --model": "使用 --model", "Bad --model": "错误", "AI coding assistant": "AI 编程助手" };
+const [extraDictionary, baseDictionary, overrides] = await Promise.all(
+	["dict-extra.json", "dict.json", "overrides.json"].map(async name =>
+		JSON.parse(await readFile(join(import.meta.dir, name), "utf8")) as Record<string, string>,
+	),
+);
+const shippedDictionary = { ...extraDictionary, ...baseDictionary, ...overrides };
+
 test("only display JSX positions change", () => {
 	const source = 'const x = <item key="Approve" id="Deny" label="Approve" onAction={() => "Deny"}>{ok ? "Approve" : "Deny"}</item>; const y = id === "Approve";';
 	const result = transform(source, "packages/coding-agent/src/ui/test.tsx", dict);
@@ -16,6 +23,16 @@ test("only display JSX positions change", () => {
 	expect(result.source).toContain('label={"批准"}');
 	expect(transform(result.source, "packages/coding-agent/src/ui/test.tsx", dict).count).toBe(0);
 });
+test("only the final expression of a JSX display sequence is translated", () => {
+	const source = [
+		'const x = <button text={() => (rev(), model.hasFeedback && model.refine ? "Refine" : "Approve")}',
+		'  actions={() => (rev(), { click: "Approve" })}>{("Approve", rev(), "Refine")}</button>;',
+	].join("\n");
+	const result = transform(source, "packages/coding-agent/src/ui/overlays/panels/plan-review.tsx", shippedDictionary);
+	expect(result.count).toBe(3);
+	expect(result.source).toContain('text={() => (rev(), model.hasFeedback && model.refine ? "细化" : "批准")}');
+	expect(result.source).toContain('actions={() => (rev(), { click: "Approve" })}>{("Approve", rev(), "细化")}');
+});
 test("JSX text retains whitespace", () => {
 	expect(transform("const x = <text> Approve </text>;", "ui.tsx", dict).source).toContain(' {"批准"} ');
 });
@@ -25,6 +42,16 @@ test("only CLI descriptions change", () => {
 	expect(result.count).toBe(1);
 	expect(result.source).toContain('description: "AI 编程助手"');
 	expect(result.source).toContain('options: ["Deny"]');
+});
+test("the fixed messages help description translates and unknown wording falls back", () => {
+	const source = 'const messages = { description: "Messages to send (prefix files with @)" };';
+	const file = "packages/coding-agent/src/commands/launch-help.ts";
+	expect(transform(source, file, shippedDictionary)).toEqual({
+		source: 'const messages = { description: "要发送的消息（文件以 @ 为前缀）" };',
+		count: 1,
+	});
+	const unknown = source.replace("prefix files with @", "prefix file paths with @");
+	expect(transform(unknown, file, shippedDictionary)).toEqual({ source: unknown, count: 0 });
 });
 test("unknown text and missing technical tokens fall back", () => {
 	expect(lookup(dict, "unknown")).toBe("unknown");
@@ -87,21 +114,19 @@ test("parse failures include the source path", () => {
 	expect(() => transform("const = ;", "broken.ts", {})).toThrow("broken.ts");
 });
 
-test("every shipped dictionary entry preserves technical tokens", async () => {
-	const names = ["dict-extra.json", "dict.json", "overrides.json"];
-	const layers = await Promise.all(names.map(async name =>
-		JSON.parse(await readFile(join(import.meta.dir, name), "utf8")) as Record<string, string>
-	));
-	// Base layers must be disjoint; overrides.json intentionally takes precedence.
-	expect(Object.keys(layers[0]).filter(key => Object.hasOwn(layers[1], key))).toEqual([]);
-	const dictionary = Object.assign({}, ...layers) as Record<string, string>;
+test("shipped dictionary layers are disjoint", () => {
+	expect(Object.keys(extraDictionary).filter(key => Object.hasOwn(baseDictionary, key))).toEqual([]);
+	expect(Object.keys(overrides).filter(key => Object.hasOwn(extraDictionary, key) || Object.hasOwn(baseDictionary, key))).toEqual([]);
+});
+
+test("every shipped dictionary entry preserves technical tokens", () => {
 	const countBackticks = (value: string) => (value.match(/\x60/g) ?? []).length;
-	const mismatches = Object.entries(dictionary)
-		.filter(([source, translation]) => lookup(dictionary, source) !== translation || countBackticks(source) !== countBackticks(translation));
+	const mismatches = Object.entries(shippedDictionary)
+		.filter(([source, translation]) => lookup(shippedDictionary, source) !== translation || countBackticks(source) !== countBackticks(translation));
 	if (mismatches.length > 0) {
 		throw new Error("Dictionary token mismatches: " + JSON.stringify(mismatches.slice(0, 10)));
 	}
-	expect(Object.keys(dictionary).length).toBeGreaterThan(6000);
+	expect(Object.keys(shippedDictionary).length).toBeGreaterThan(6000);
 });
 
 test("shared command-help descriptions, nested JSX and fragments", () => {
@@ -136,7 +161,8 @@ test("decoded JSX entities translate without changing boundary whitespace", () =
 test("compressed dictionary projects real dynamic metadata without retaining unrelated translations", async () => {
 	const root = await mkdtemp(join(tmpdir(), "zh-dict-test-"));
 	try {
-		const generated = renderRuntimeDictionary([["Yolo", "全自动"], ["Dynamic label", "动态标签"], ["Risk", "风险"], ["Option", "选项"], ["Detail", "详情"], ["Unrelated", "无关"]]);
+		const translations = { Yolo: "全自动", "Dynamic label": "动态标签", Risk: "风险", Option: "选项", Detail: "详情", Unrelated: "无关" };
+		const generated = renderRuntimeDictionary(Buffer.from(JSON.stringify(translations)));
 		expect(generated.compressedBytes).toBeGreaterThan(0);
 		const file = join(root, "display.ts");
 		await writeFile(file, generated.source);

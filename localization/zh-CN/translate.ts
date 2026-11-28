@@ -117,7 +117,8 @@ export function transform(source: string, file: string, dict: Dictionary) {
 		if (node.type === "StringLiteral") literal(node);
 		else if (node.type === "ConditionalExpression") {
 			expression(node.consequent); expression(node.alternate);
-		} else if (node.type === "ArrowFunctionExpression" && node.body?.type !== "BlockStatement") expression(node.body);
+		} else if (node.type === "SequenceExpression") expression(node.expressions.at(-1));
+		else if (node.type === "ArrowFunctionExpression" && node.body?.type !== "BlockStatement") expression(node.body);
 	}
 	visit(ast(source, file) as unknown as Node, undefined, (node, parent) => {
 		if (jsx && node.type === "JSXText") {
@@ -185,8 +186,8 @@ async function walk(root: string): Promise<string[]> {
 // Do not evaluate native-dependent registry modules during cross compilation,
 // and do not guess dynamic setting strings. The compiled projection selects
 // only actual requested values from a compressed dictionary on cache misses.
-export function renderRuntimeDictionary(entries: readonly (readonly [string, string])[]): { source: string; compressedBytes: number } {
-	const compressed = gzipSync(Buffer.from(JSON.stringify(Object.fromEntries(entries))), { level: 9 });
+export function renderRuntimeDictionary(serialized: Uint8Array): { source: string; compressedBytes: number } {
+	const compressed = gzipSync(serialized, { level: 9 });
 	const source = [
 		'// Generated at build time. No full dictionary is allocated on import.',
 		'import { gunzipSync } from "node:zlib";',
@@ -238,10 +239,11 @@ async function main() {
 	const settings = join(root, "packages/coding-agent/src/config/settings-defs.ts");
 	let src = await readFile(settings, "utf8");
 	const validEntries = Object.entries(dict).filter(([k, v]) => k !== v && lookup(dict, k) === v);
-	const generated = renderRuntimeDictionary(validEntries);
+	const serialized = Buffer.from(JSON.stringify(Object.fromEntries(validEntries)));
+	const generated = renderRuntimeDictionary(serialized);
 	const proof = process.env.OMP_ZH_SMOKE_DICTIONARY_OUT;
-	if (proof) await writeFile(proof, JSON.stringify(Object.fromEntries(validEntries)));
-	console.log(JSON.stringify({ fullDictionaryEntries: validEntries.length, compressedDictionaryBytes: generated.compressedBytes, embeddedBase64Bytes: Math.ceil(generated.compressedBytes / 3) * 4, fullDictionaryBytes: Buffer.byteLength(JSON.stringify(Object.fromEntries(validEntries))) }));
+	if (proof) await writeFile(proof, serialized);
+	console.log(JSON.stringify({ fullDictionaryEntries: validEntries.length, compressedDictionaryBytes: generated.compressedBytes, embeddedBase64Bytes: Math.ceil(generated.compressedBytes / 3) * 4, fullDictionaryBytes: serialized.byteLength }));
 	await writeFile(join(root, "packages/coding-agent/src/config/zh-display.generated.ts"), generated.source);
 	src = 'import { createZhDisplay, type ZhDisplay } from "./zh-display.generated";\n' + src;
 	src = replaceExactly(src, 'function resolveOptions(ui: AnyUiMetadata): OptionList | "runtime" | undefined {', 'function resolveOptions(ui: AnyUiMetadata, zhDisplay: ZhDisplay): OptionList | "runtime" | undefined {', settings);

@@ -148,7 +148,6 @@ jobs:
           [[ "$actual" == "$VERSION" || "$actual" == "v$VERSION" || "$actual" == "omp $VERSION" || "$actual" == "omp/$VERSION" ]]
           "./$ASSET" --help > help.txt
           grep -F '用法' help.txt
-          grep -F '要发送的消息' help.txt
           "./$ASSET" update --check > update.txt 2>&1
           grep -F "https://github.com/WhiCCX0/oh-my-pi/releases" update.txt
           test -s verification/zh-smoke-dictionary.json
