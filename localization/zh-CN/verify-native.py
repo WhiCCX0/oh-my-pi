@@ -60,39 +60,45 @@ def verify_and_extract(archive, audit, version, commit, target):
             break
     if not trusted:
         raise ValueError("No verified provenance binds this tarball to upstream ci.yml and exact source commit")
-    target.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(archive, "r:gz") as tar:
-        members = {}
-        for member in tar.getmembers():
-            p = pathlib.PurePosixPath(member.name)
-            if p.is_absolute() or "\\" in member.name or ".." in p.parts or not p.parts or p.parts[0] != "package":
-                raise ValueError("Unsafe tar path: " + member.name)
-            canonical = p.as_posix()
-            if not (member.isfile() or member.isdir()) or canonical in members:
-                raise ValueError("Unsafe or duplicate tar member: " + member.name)
-            members[canonical] = member
-        def read(path):
-            member = members.get(path)
-            if member is None:
-                raise ValueError("Missing required file: " + path)
-            if not member.isfile():
-                raise ValueError("Expected regular file: " + path)
-            return tar.extractfile(member)
-        with read("package/package.json") as file:
-            meta = json.load(file)
-        if meta["name"] != name or meta["version"] != version:
-            raise ValueError("Native package identity mismatch")
-        files = [p for p in members if re.fullmatch(r"package/pi_natives\.win32-x64(?:-baseline|-modern)?\.node", p)]
-        if not files:
-            raise ValueError("Missing Windows addon")
-        files.append("package/THIRD-PARTY-NOTICES.txt")
-        for path in files:
-            if path not in members:
-                raise ValueError("Missing required file: " + path)
-            if members[path].size <= 0:
-                raise ValueError("Empty required file: " + path)
-            with read(path) as source, (target / pathlib.PurePosixPath(path).name).open("xb") as dest:
-                shutil.copyfileobj(source, dest)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+        staged = pathlib.Path(tmp)
+        with tarfile.open(archive, "r:gz") as tar:
+            members = {}
+            for member in tar.getmembers():
+                p = pathlib.PurePosixPath(member.name)
+                if p.is_absolute() or "\\" in member.name or ".." in p.parts or not p.parts or p.parts[0] != "package":
+                    raise ValueError("Unsafe tar path: " + member.name)
+                canonical = p.as_posix()
+                if not (member.isfile() or member.isdir()) or canonical in members:
+                    raise ValueError("Unsafe or duplicate tar member: " + member.name)
+                members[canonical] = member
+            def read(path):
+                member = members.get(path)
+                if member is None:
+                    raise ValueError("Missing required file: " + path)
+                if not member.isfile():
+                    raise ValueError("Expected regular file: " + path)
+                return tar.extractfile(member)
+            with read("package/package.json") as file:
+                meta = json.load(file)
+            if meta["name"] != name or meta["version"] != version:
+                raise ValueError("Native package identity mismatch")
+            files = [p for p in members if re.fullmatch(r"package/pi_natives\.win32-x64(?:-baseline|-modern)?\.node", p)]
+            if not files:
+                raise ValueError("Missing Windows addon")
+            files.append("package/THIRD-PARTY-NOTICES.txt")
+            for path in files:
+                if path not in members:
+                    raise ValueError("Missing required file: " + path)
+                if members[path].size <= 0:
+                    raise ValueError("Empty required file: " + path)
+                with read(path) as source, (staged / pathlib.PurePosixPath(path).name).open("xb") as dest:
+                    shutil.copyfileobj(source, dest)
+        # POSIX rename can replace an existing empty directory, while Windows rejects it.
+        if target.exists() or target.is_symlink():
+            raise FileExistsError(f"Target already exists: {target}")
+        staged.rename(target)
     print("Verified upstream npm signature, provenance, archive and selected native files.")
 
 
