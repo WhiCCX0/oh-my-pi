@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
-import { applyEdits, lookup, replaceExactly, transform, renderRuntimeDictionary } from "./translate";
+import { appendDictionaryLicense, applyEdits, lookup, replaceExactly, transform, renderRuntimeDictionary } from "./translate";
 import { rewriteViewer } from "./embed-viewer";
 const dict = { Approve: "批准", Deny: "拒绝", "Use --model": "使用 --model", "Bad --model": "错误", "AI coding assistant": "AI 编程助手" };
 const [extraDictionary, baseDictionary, overrides] = await Promise.all(
@@ -62,6 +62,36 @@ test("critical anchors fail closed", () => {
 	expect(replaceExactly("abc", "b", "B", "x")).toBe("aBc");
 	expect(() => replaceExactly("aaa", "a", "b", "x")).toThrow();
 	expect(() => replaceExactly("abc", "d", "b", "x")).toThrow();
+});
+
+test("the bundled license output preserves the original sections and appends the full dictionary license", async () => {
+	const root = process.cwd();
+	const file = join(root, "packages/coding-agent/src/cli/license.ts");
+	const [source, dictionaryLicense, ...originalSections] = await Promise.all([
+		readFile(file, "utf8"),
+		readFile(join(import.meta.dir, "LICENSE-dictionary"), "utf8"),
+		...[
+			"packages/coding-agent/LICENSE",
+			"packages/coding-agent/THIRD-PARTY-NOTICES.txt",
+			"packages/natives/THIRD-PARTY-NOTICES.txt",
+		].map(path => readFile(join(root, path), "utf8")),
+	]);
+	const localized = appendDictionaryLicense(source, dictionaryLicense, file);
+	const bundle = await Bun.build({
+		entrypoints: [file],
+		target: "bun",
+		files: { [file]: localized },
+	});
+	const encoded = Buffer.from(await bundle.outputs[0].text()).toString("base64");
+	const { formatLicenseOutput } = await import("data:text/javascript;base64," + encoded);
+	const original = `OMP License and Third-Party Notices\n\n${originalSections.map(text => text.trimEnd()).join("\n\n")}\n`;
+	expect(formatLicenseOutput()).toBe(original + "\nChinese localization dictionary (yebuwudong/omp-zh, MIT)\n\n" + dictionaryLicense);
+});
+
+test("dictionary license conversion fails when the output anchor is missing", () => {
+	const file = "packages/coding-agent/src/cli/license.ts";
+	const source = 'export function formatLicenseOutput(): string { return "notices"; }';
+	expect(() => appendDictionaryLicense(source, "MIT License\n", file)).toThrow("Required anchor changed: " + file);
 });
 
 test("JSX safely encodes quotes, backslashes, newlines and markup", () => {
