@@ -131,7 +131,7 @@ jobs:
         with:
           name: zh-smoke-dictionary
           path: verification
-      - name: Verify compiled version and Chinese help
+      - name: Verify compiled version, Chinese help, and dictionary license
         shell: bash
         env:
           ASSET: omp-windows-x64.exe
@@ -148,6 +148,8 @@ jobs:
           [[ "$actual" == "$VERSION" || "$actual" == "v$VERSION" || "$actual" == "omp $VERSION" || "$actual" == "omp/$VERSION" ]]
           "./$ASSET" --help > help.txt
           grep -F '用法' help.txt
+          "./$ASSET" --license > license.txt
+          grep -Fx -A 2 'Chinese localization dictionary (yebuwudong/omp-zh, MIT)' license.txt | grep -Fx 'MIT License'
           "./$ASSET" update --check > update.txt 2>&1
           grep -F "https://github.com/WhiCCX0/oh-my-pi/releases" update.txt
           test -s verification/zh-smoke-dictionary.json

@@ -8,6 +8,7 @@
 - 汉化二进制保留上游版本号，GitHub Release 使用 zh-vX.Y.Z-r1。编译版官方自更新禁用，避免被英文覆盖；升级从本仓库 Release 手动下载。
 - 使用官方同版本 npm native leaf（保留上游版本验证）和上游构建脚本；仅构建并发布 Windows x64 独立二进制，在 Windows x64 GitHub 托管 Runner 运行烟测。历史多平台发行保留。
 - 发布需通过转换测试、构建、Windows x64 烟测；附 SHA256 校验及上游版本、commit。无 npm 发布或官方发布凭据。
+- 汉化二进制的 `omp --license` 在上游许可和第三方声明之后显示完整词典 MIT 声明。
 
 词典基于 yebuwudong/omp-zh 的 dict.json 与 dict-extra.json（MIT，见 LICENSE-dictionary）；overrides.json 用于独立修订。不要添加机器标识的无条件替换。上游改动关键锚点时构建失败，需检查后修订。工作流每小时第 17 分钟及手动检查上游正式 Release。定时任务在同一上游版本的发布覆盖层与最新公开合格修订一致且没有匹配草稿时跳过构建。独立源码同步工作流每日北京时间 20:23 触发，仅在 UTC epoch 偶数日实际合并（约每 48 小时一次），亦支持手动同步和同步工作流配置变更时立即同步。发现尚未发布中文版的新稳定版本时，发行工作流额外执行源码同步。GitHub 定时触发可能延迟；上游 Release 不直接触发 Fork。若需同一上游版本重发，将 workflow 的 ZH_REVISION 增加。
 

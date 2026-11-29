@@ -174,6 +174,13 @@ export function replaceExactly(source: string, from: string, to: string, file: s
 	if (source.split(from).length !== 2) throw new Error("Required anchor changed: " + file + " :: " + from);
 	return source.replace(from, () => to);
 }
+export function appendDictionaryLicense(source: string, dictionaryLicense: string, file: string): string {
+	const output = '`OMP License and Third-Party Notices\\n\\n${sections.join("\\n\\n")}\\n`';
+	const notice = JSON.stringify("\nChinese localization dictionary (yebuwudong/omp-zh, MIT)\n\n" + dictionaryLicense);
+	const result = replaceExactly(source, "return " + output + ";", "return " + output + " + " + notice + ";", file);
+	ast(result, file);
+	return result;
+}
 async function walk(root: string): Promise<string[]> {
 	const out: string[] = [];
 	for (const entry of await readdir(root, { withFileTypes: true })) {
@@ -219,6 +226,10 @@ async function main() {
 		...JSON.parse(await readFile(join(import.meta.dir, "dict.json"), "utf8")),
 		...JSON.parse(await readFile(join(import.meta.dir, "overrides.json"), "utf8")),
 	};
+	const licenseFile = join(root, "packages/coding-agent/src/cli/license.ts");
+	const dictionaryLicense = await readFile(join(import.meta.dir, "LICENSE-dictionary"), "utf8");
+	const licenseSource = appendDictionaryLicense(await readFile(licenseFile, "utf8"), dictionaryLicense, licenseFile);
+	await writeFile(licenseFile, licenseSource);
 	const paths = [
 		...await walk(join(root, "packages/coding-agent/src/ui")),
 		...await walk(join(root, "packages/coding-agent/src/commands")),
