@@ -21,7 +21,14 @@ jobs:
       - name: Merge upstream main without force
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
         run: |
           set -euo pipefail
-          gh api --method POST "repos/$GITHUB_REPOSITORY/merge-upstream" -f branch=main
+          if [[ -z "${GH_TOKEN:-}" ]]; then
+            echo "::error::Secret UPSTREAM_SYNC_TOKEN is empty; add a fine-grained PAT with Contents: write and Workflows: write."
+            exit 1
+          fi
+          if ! gh api --method POST "repos/$GITHUB_REPOSITORY/merge-upstream" -f branch=main; then
+            echo "::error::Upstream sync failed. HTTP 401 means UPSTREAM_SYNC_TOKEN is expired or revoked; a 422 about the workflows permission means it lacks Workflows: write."
+            exit 1
+          fi
