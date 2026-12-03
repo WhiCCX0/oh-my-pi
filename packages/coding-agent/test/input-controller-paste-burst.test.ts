@@ -37,7 +37,7 @@ afterEach(() => {
 
 function setup(readImage: () => Promise<{ data: Uint8Array; mimeType: string } | null> = async () => null) {
 	const ctx = createInteractiveModeContext({
-		settings: Settings.isolated({ "paste.largeMenuThreshold": 20, "images.autoResize": false }),
+		settings: Settings.isolated({ "paste.largeMenuThreshold": 20, "images.noAutoResize": true }),
 		session: { prewarmModelConnection: () => {} },
 	});
 	const submitted: string[] = [];
@@ -120,7 +120,7 @@ describe("an image the terminal pastes (OSC 5522)", () => {
 		expect(ctx.composer.attachmentProgress(chip!)).toBeNull();
 
 		term.type("hi");
-		expect(ctx.composer.text()).toBe(`${chip!.label} hi`);
+		expect(ctx.composer.richText()).toEqual([expect.objectContaining({ type: "image", n: 1 }), " hi"]);
 		enter(false);
 		term.type("x");
 		expect(submitted).toEqual([]);
