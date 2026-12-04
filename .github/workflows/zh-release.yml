@@ -144,12 +144,18 @@ jobs:
       - name: Publish immutable Chinese release
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          # GITHUB_TOKEN can never carry the workflows permission, and GitHub requires it when the
+          # range from the release target to the default branch touches .github/workflows/.
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
           TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
           SOURCE_SHA: ${{ needs.prepare.outputs.sha }}
         run: |
           set -euo pipefail
+          if [[ -z "${GH_TOKEN:-}" ]]; then
+            echo "::error::Secret UPSTREAM_SYNC_TOKEN is empty; add a fine-grained PAT with Contents: write and Workflows: write."
+            exit 1
+          fi
           releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
           state=$(jq -c --arg tag "$TAG" '[.[][] | select(.tag_name == $tag) | {isDraft: .draft, targetCommitish: .target_commitish, assets: [.assets[].name]}] | if length > 1 then error("Duplicate release tag") else first // empty end' <<< "$releases")
           if [[ -n "$state" ]] && [[ $(jq -r .isDraft <<< "$state") == false ]]; then exit 0; fi
@@ -175,7 +181,13 @@ jobs:
           (cd dist && sha256sum omp-windows-x64.exe LICENSE LICENSE-dictionary THIRD-PARTY-NOTICES.txt > SHA256SUMS.txt)
           printf '上游版本：v%s\n上游提交：%s\n汉化覆盖层提交：%s\n\n界面与帮助汉化，未覆盖的文字保留英文。仅发布 Windows x64 独立二进制，已通过 Windows x64 基础烟测。请从本仓库下载更新。\n' "$VERSION" "$SOURCE_SHA" "$GITHUB_SHA" > notes.md
           if [[ -z "$state" ]]; then
-            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG 简体中文版" --notes-file notes.md
+            if ! gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG 简体中文版" --notes-file notes.md; then
+              echo "::error::Release creation failed. HTTP 401 means UPSTREAM_SYNC_TOKEN is expired or revoked; HTTP 403 Resource not accessible by integration means it lacks Workflows: write."
+              exit 1
+            fi
           fi
           gh release upload "$TAG" dist/omp-windows-x64.exe dist/LICENSE dist/LICENSE-dictionary dist/THIRD-PARTY-NOTICES.txt dist/SHA256SUMS.txt --clobber
-          gh release edit "$TAG" --draft=false --notes-file notes.md
+          if ! gh release edit "$TAG" --draft=false --notes-file notes.md; then
+            echo "::error::Publishing the draft failed. A 403 here means UPSTREAM_SYNC_TOKEN lacks Workflows: write; the draft keeps its assets for a retry."
+            exit 1
+          fi
