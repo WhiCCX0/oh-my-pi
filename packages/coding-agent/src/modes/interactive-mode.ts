@@ -326,6 +326,7 @@ import {
 	cfgDisplayShellVisualization,
 	cfgDisplayShowTokenUsage,
 	cfgDisplayShowTurnTime,
+	cfgDisplayStepSummaries,
 	cfgDisplaySubagentLivePreview,
 	cfgDisplayToolActivity,
 	cfgGitChildRepoDiscovery,
@@ -551,6 +552,7 @@ const cfgLiveUiSettings = combine({
 	"display.collapseCompacted": cfgDisplayCollapseCompacted,
 	"display.showTokenUsage": cfgDisplayShowTokenUsage,
 	"display.showTurnTime": cfgDisplayShowTurnTime,
+	"display.stepSummaries": cfgDisplayStepSummaries,
 	"tui.colorfulMarkdown": cfgTuiColorfulMarkdown,
 	"tui.showLinkUrl": cfgTuiShowLinkUrl,
 	"tui.renderMermaid": cfgTuiRenderMermaid,
@@ -2024,6 +2026,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				"status.tree": () => void this.showTreeSelector(),
 				"thinking.cycle": () => this.#inputController.cycleThinkingFromComposer(),
 				"thinking.set": value => this.#inputController.setThinkingFromComposer(value),
+				"session.move": dir => void this.handleMoveCommand(dir),
 				"dictation.toggle": () => void this.#toggleComposerDictation(),
 			},
 			rate: () => (showRate() ? this.statusLine.composerRate() : undefined),
@@ -3710,6 +3713,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				"display.collapseCompacted",
 				"display.showTokenUsage",
 				"display.showTurnTime",
+				"display.stepSummaries",
 			)
 		) {
 			rebuildChat = true;
